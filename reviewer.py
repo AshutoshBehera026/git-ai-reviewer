@@ -3,8 +3,17 @@ import subprocess
 import sys
 from dotenv import load_dotenv
 from google import genai
+from pydantic import BaseModel
 
 load_dotenv()
+
+MODEL_NAME = "gemini-3.8-flash"
+
+
+class ReviewOutput(BaseModel):
+    summary: str
+    risks: list[str]
+    commit_message: str
 
 
 def get_staged_diff() -> str:
@@ -19,21 +28,19 @@ def get_staged_diff() -> str:
 
 
 def review_diff(diff_text: str) -> str:
-    """Send staged git diff to Gemini 2.5 Flash for code review and commit message."""
+    """Send staged git diff to Gemini for structured JSON review."""
     api_key = os.getenv("GEMINI_API_KEY")
     if not api_key:
         raise RuntimeError("GEMINI_API_KEY missing in .env file.")
 
     client = genai.Client(api_key=api_key)
-    prompt = (
-        "You are a senior software engineer reviewing staged Git changes.\n"
-        "1. Point out any bugs, security risks, or edge cases concisely.\n"
-        "2. Suggest one Conventional Commit message (e.g., feat:, fix:, chore:).\n\n"
-        f"Git Diff:\n```diff\n{diff_text}\n```"
-    )
     response = client.models.generate_content(
-        model="gemini-3.8-flash",
-        contents=prompt,
+        model=MODEL_NAME,
+        contents=f"Review this git diff:\n{diff_text}",
+        config={
+            "response_mime_type": "application/json",
+            "response_schema": ReviewOutput,
+        },
     )
     return response.text
 
@@ -44,5 +51,4 @@ if __name__ == "__main__":
         print("No staged changes found. Run 'git add <file>' first.")
         sys.exit(0)
 
-    print("Analyzing staged changes with Gemini...\n")
     print(review_diff(diff))
